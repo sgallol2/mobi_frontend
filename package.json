@@ -1,0 +1,12 @@
+{
+  "name": "mobi-frontend",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "citizen": "npm run start --workspace citizen-app",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  }
+}
