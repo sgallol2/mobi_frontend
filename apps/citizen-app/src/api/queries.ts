@@ -11,6 +11,8 @@ import type {
   Language,
   LegalDocuments,
   Me,
+  NetworkRouteList,
+  RouteGeoJson,
 } from './types';
 
 /** Una funcion por endpoint del backend; las pantallas usan estos hooks y no llaman fetch. */
@@ -22,6 +24,8 @@ export const queryKeys = {
   consents: ['me', 'consents'],
   legal: ['legal', 'documents'],
   accessibilityPolicy: ['accessibility', 'policy'],
+  networkRoutes: ['network', 'routes'],
+  routeGeoJson: (routeId: string) => ['network', 'routes', routeId, 'geojson'] as const,
 } as const;
 const keys = queryKeys;
 
@@ -36,6 +40,27 @@ export function useHealth() {
     queryKey: keys.health,
     queryFn: () => http<{ status: string }>('/health', { auth: false }),
     refetchInterval: 30_000,
+  });
+}
+
+/** Red de transporte vigente (GTFS estatico). Publico; cambia poco, se cachea 5 minutos como en el backend. */
+export function useNetworkRoutes() {
+  const http = useHttp();
+  return useQuery({
+    queryKey: keys.networkRoutes,
+    queryFn: () => http<NetworkRouteList>('/network/routes', { auth: false }),
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** Trazados y paraderos de una ruta, en GeoJSON, para el mapa. */
+export function useRouteGeoJson(routeId: string | undefined) {
+  const http = useHttp();
+  return useQuery({
+    queryKey: keys.routeGeoJson(routeId ?? ''),
+    queryFn: () => http<RouteGeoJson>(`/network/routes/${encodeURIComponent(routeId!)}/geojson`, { auth: false }),
+    enabled: !!routeId,
+    staleTime: 5 * 60_000,
   });
 }
 

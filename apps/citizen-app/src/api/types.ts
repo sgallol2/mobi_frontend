@@ -59,3 +59,50 @@ export type AcceptedLegalVersions = { acceptedTermsVersion: number; acceptedData
 export function needsRegistration(me: Me): boolean {
   return me.role === 'citizen' && me.registeredAt === null;
 }
+
+/** GET /network/routes (publico). Colores en hex sin '#'. */
+export type NetworkRoute = {
+  routeId: string;
+  shortName: string | null;
+  longName: string | null;
+  type: number;
+  color: string | null;
+  textColor: string | null;
+};
+
+export type NetworkRouteList = { version: string | null; routes: NetworkRoute[] };
+
+export type WheelchairBoarding = 'UNKNOWN' | 'ACCESSIBLE' | 'NOT_ACCESSIBLE';
+
+type Position = [lon: number, lat: number];
+
+export type RouteShapeFeature = {
+  type: 'Feature';
+  id: string;
+  geometry: { type: 'LineString'; coordinates: Position[] };
+  properties: { kind: 'shape'; shapeId: string; routeId: string; color: string | null };
+};
+
+export type RouteStopFeature = {
+  type: 'Feature';
+  id: string;
+  geometry: { type: 'Point'; coordinates: Position };
+  properties: {
+    kind: 'stop';
+    sequence: number;
+    stopId: string;
+    code: string | null;
+    name: string;
+    desc: string | null;
+    wheelchairBoarding: WheelchairBoarding;
+  };
+};
+
+/** GET /network/routes/:routeId/geojson (publico): trazados y paraderos, coordenadas [lon, lat]. */
+export type RouteGeoJson = {
+  type: 'FeatureCollection';
+  gtfsVersion: string;
+  route: NetworkRoute;
+  bbox?: [minLon: number, minLat: number, maxLon: number, maxLat: number];
+  features: (RouteShapeFeature | RouteStopFeature)[];
+};

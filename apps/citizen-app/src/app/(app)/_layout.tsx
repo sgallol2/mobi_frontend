@@ -29,6 +29,7 @@ function AppTabs() {
       }}
     >
       <Tabs.Screen name="index" options={{ title: 'Inicio', tabBarAccessibilityLabel: 'Inicio' }} />
+      <Tabs.Screen name="map" options={{ title: 'Mapa', tabBarAccessibilityLabel: 'Mapa de rutas' }} />
       <Tabs.Screen name="accessibility" options={{ title: 'Accesibilidad', tabBarAccessibilityLabel: 'Mi accesibilidad' }} />
       <Tabs.Screen name="account" options={{ title: 'Cuenta', tabBarAccessibilityLabel: 'Mi cuenta' }} />
     </Tabs>

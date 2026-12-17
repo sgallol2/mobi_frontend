@@ -39,3 +39,6 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# worker de MapLibre copiado en postinstall (scripts/copy-maplibre-worker.js)
+/public/vendor/
