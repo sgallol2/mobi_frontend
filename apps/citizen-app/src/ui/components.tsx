@@ -14,6 +14,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Icon, IconName } from './icon';
 import { useTheme } from './theme';
 
 /**
@@ -54,7 +55,13 @@ export function AppText({
           color: color ?? (muted ? t.c.textMuted : t.c.text),
           fontSize: t.type.fontSize[variant],
           lineHeight: t.type.lineHeight[variant],
-          fontWeight: bold || heading ? t.type.fontWeight.bold : t.type.fontWeight.regular,
+          fontFamily: heading
+            ? t.type.fontFamily.heading
+            : bold
+              ? t.type.fontFamily.semibold
+              : variant === 'caption'
+                ? t.type.fontFamily.medium
+                : t.type.fontFamily.body,
         },
         style,
       ]}
@@ -70,7 +77,7 @@ export function Screen({ children, title, subtitle }: { children: ReactNode; tit
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: t.c.background }}>
       <ScrollView
-        contentContainerStyle={{ padding: t.spacing.lg, gap: t.spacing.lg, paddingBottom: t.spacing.xxl }}
+        contentContainerStyle={{ padding: t.spacing.lg, gap: t.spacing.xl, paddingBottom: t.spacing.xxl }}
         keyboardShouldPersistTaps="handled"
       >
         {title ? (
@@ -96,7 +103,7 @@ export function Card({ children, style }: { children: ReactNode; style?: StylePr
           borderWidth: t.border,
           borderRadius: t.radius.lg,
           padding: t.spacing.lg,
-          gap: t.spacing.md,
+          gap: t.spacing.sm,
         },
         style,
       ]}
@@ -124,13 +131,18 @@ export function Button({
   hint?: string;
 }) {
   const t = useTheme();
+  const [focused, setFocused] = useState(false);
   const inactive = disabled || loading;
   const palette = {
-    primary: { bg: t.c.primary, fg: t.c.onPrimary, border: t.c.primary },
-    secondary: { bg: t.c.surface, fg: t.c.primary, border: t.c.primary },
-    danger: { bg: t.c.surface, fg: t.c.danger, border: t.c.danger },
-    ghost: { bg: 'transparent', fg: t.c.primary, border: 'transparent' },
+    primary: { bg: t.c.primary, pressed: t.c.primaryPressed, fg: t.c.onPrimary, border: t.c.primary },
+    secondary: { bg: t.c.surface, pressed: t.c.primarySoft, fg: t.c.primary, border: t.c.primary },
+    danger: { bg: t.c.surface, pressed: t.c.background, fg: t.c.errorText, border: t.c.errorText },
+    ghost: { bg: 'transparent', pressed: t.c.primarySoft, fg: t.c.primary, border: 'transparent' },
   }[variant];
+  // Cargando conserva sus colores; desactivado usa los grises del manual.
+  const off = disabled && !loading;
+  const filled = variant === 'primary';
+  const fg = off ? t.c.onDisabled : palette.fg;
   return (
     <Pressable
       accessibilityRole="button"
@@ -139,22 +151,27 @@ export function Button({
       accessibilityState={{ disabled: !!inactive, busy: !!loading }}
       disabled={inactive}
       onPress={onPress}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       style={({ pressed }) => ({
-        minHeight: t.touch,
+        minHeight: variant === 'ghost' ? t.touch : t.buttonHeight,
         paddingHorizontal: t.spacing.lg,
         borderRadius: t.radius.md,
         borderWidth: variant === 'ghost' ? 0 : Math.max(t.border, 1.5),
-        borderColor: palette.border,
-        backgroundColor: palette.bg,
+        borderColor: off ? (filled ? t.c.disabled : t.c.borderStrong) : palette.border,
+        backgroundColor: off && filled ? t.c.disabled : pressed ? palette.pressed : palette.bg,
+        outlineStyle: 'solid',
+        outlineWidth: focused ? 2 : 0,
+        outlineColor: t.c.focus,
+        outlineOffset: 2,
         alignItems: 'center',
         justifyContent: 'center',
         flexDirection: 'row',
         gap: t.spacing.sm,
-        opacity: inactive ? 0.55 : pressed ? 0.8 : 1,
       })}
     >
-      {loading ? <ActivityIndicator color={palette.fg} /> : null}
-      <AppText bold color={palette.fg}>
+      {loading ? <ActivityIndicator color={fg} /> : null}
+      <AppText bold color={fg}>
         {label}
       </AppText>
     </Pressable>
@@ -185,30 +202,35 @@ export function TextField({
           paddingHorizontal: t.spacing.md,
           borderRadius: t.radius.md,
           borderWidth: focused ? 2 : t.border,
-          borderColor: error ? t.c.danger : focused ? t.c.focus : t.c.border,
+          borderColor: error ? t.c.errorText : focused ? t.c.focus : t.c.borderStrong,
           backgroundColor: t.c.surface,
           color: t.c.text,
           fontSize: t.type.fontSize.bodyLarge,
+          fontFamily: t.type.fontFamily.body,
         }}
       />
       {error ? (
-        <AppText variant="caption" color={t.c.danger} accessibilityLiveRegion="polite">
-          {error}
-        </AppText>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.xs }}>
+          <Icon name="error" color={t.c.errorText} size={18} />
+          <AppText variant="caption" color={t.c.errorText} style={{ flex: 1 }} accessibilityLiveRegion="polite">
+            {error}
+          </AppText>
+        </View>
       ) : null}
     </View>
   );
 }
 
-type Tone = 'info' | 'success' | 'warning' | 'danger';
+type Tone = 'info' | 'success' | 'warning' | 'danger' | 'neutral';
 
 export function Banner({ tone = 'info', title, children }: { tone?: Tone; title?: string; children?: ReactNode }) {
   const t = useTheme();
   const map = {
-    info: { bg: t.c.primarySoft, fg: t.c.primary },
-    success: { bg: t.c.successSoft, fg: t.c.success },
-    warning: { bg: t.c.warningSoft, fg: t.c.warning },
-    danger: { bg: t.c.dangerSoft, fg: t.c.danger },
+    info: { bg: t.c.primarySoft, edge: t.c.primary },
+    success: { bg: t.c.successSoft, edge: t.c.success },
+    warning: { bg: t.c.warningSoft, edge: t.c.warning },
+    danger: { bg: t.c.dangerSoft, edge: t.c.errorText },
+    neutral: { bg: t.c.surfaceMuted, edge: t.c.borderStrong },
   }[tone];
   return (
     <View
@@ -216,16 +238,16 @@ export function Banner({ tone = 'info', title, children }: { tone?: Tone; title?
       style={{
         backgroundColor: map.bg,
         borderLeftWidth: 4,
-        borderColor: map.fg,
+        borderColor: map.edge,
         borderWidth: t.highContrast ? t.border : 0,
-        borderLeftColor: map.fg,
+        borderLeftColor: map.edge,
         borderRadius: t.radius.md,
         padding: t.spacing.md,
         gap: t.spacing.xs,
       }}
     >
       {title ? (
-        <AppText bold color={map.fg}>
+        <AppText bold>
           {title}
         </AppText>
       ) : null}
@@ -234,28 +256,33 @@ export function Banner({ tone = 'info', title, children }: { tone?: Tone; title?
   );
 }
 
-/** Etiqueta corta de estado. Siempre lleva texto: el color solo refuerza. */
-export function Badge({ tone = 'info', label }: { tone?: Tone; label: string }) {
+/** Estado: circulo de color con icono, y siempre texto al lado. El color solo refuerza. */
+export function Badge({ tone = 'info', label, icon }: { tone?: Tone; label: string; icon?: IconName }) {
   const t = useTheme();
   const map = {
-    info: { bg: t.c.primarySoft, fg: t.c.primary },
-    success: { bg: t.c.successSoft, fg: t.c.success },
-    warning: { bg: t.c.warningSoft, fg: t.c.warning },
-    danger: { bg: t.c.dangerSoft, fg: t.c.danger },
-  }[tone];
+    info: { bg: t.c.primarySoft, icon: 'info' },
+    success: { bg: t.c.success, icon: 'check' },
+    warning: { bg: t.c.warning, icon: 'schedule' },
+    danger: { bg: t.c.danger, icon: 'close' },
+    neutral: { bg: t.c.neutral, icon: 'question' },
+  } as const;
   return (
-    <View
-      style={{
-        alignSelf: 'flex-start',
-        backgroundColor: map.bg,
-        borderColor: map.fg,
-        borderWidth: t.highContrast ? t.border : 0,
-        borderRadius: t.radius.pill,
-        paddingHorizontal: t.spacing.sm,
-        paddingVertical: t.spacing.xxs,
-      }}
-    >
-      <AppText variant="caption" bold color={map.fg}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm, flexShrink: 1 }}>
+      <View
+        style={{
+          width: 28,
+          height: 28,
+          borderRadius: t.radius.pill,
+          backgroundColor: map[tone].bg,
+          borderColor: t.c.border,
+          borderWidth: t.highContrast ? t.border : 0,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Icon name={icon ?? map[tone].icon} color={t.c.onStatus} size={18} />
+      </View>
+      <AppText variant="caption" style={{ flexShrink: 1 }}>
         {label}
       </AppText>
     </View>
@@ -292,7 +319,7 @@ export function SwitchRow({
         <Switch
           value={value}
           onValueChange={onChange}
-          trackColor={{ true: t.c.primary, false: t.c.border }}
+          trackColor={{ true: t.c.primary, false: t.c.borderStrong }}
           thumbColor={t.c.surface}
         />
       </View>
@@ -362,7 +389,7 @@ export function ChoiceGroup<T extends string>({
               padding: t.spacing.md,
               borderRadius: t.radius.md,
               borderWidth: selected ? 2 : t.border,
-              borderColor: selected ? t.c.primary : t.c.border,
+              borderColor: selected ? t.c.primary : t.c.borderStrong,
               backgroundColor: selected ? t.c.primarySoft : t.c.surface,
             }}
           >

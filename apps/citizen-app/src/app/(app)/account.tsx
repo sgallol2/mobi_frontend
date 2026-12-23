@@ -90,7 +90,7 @@ export default function AccountScreen() {
               <AppText bold>Datos de accesibilidad · versión {c.policyVersion}</AppText>
               <AppText muted>Aceptado el {formatDate(c.grantedAt)}</AppText>
               {c.revokedAt ? (
-                <Badge tone="warning" label={`Retirado el ${formatDate(c.revokedAt)}`} />
+                <Badge tone="neutral" label={`Retirado el ${formatDate(c.revokedAt)}`} />
               ) : (
                 <Badge tone="success" label="Vigente" />
               )}

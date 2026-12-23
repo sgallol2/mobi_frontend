@@ -56,7 +56,7 @@ export default function SignInScreen() {
           textContentType="password"
           onSubmitEditing={submit}
         />
-        <Button label="Entrar" onPress={submit} loading={busy} />
+        <Button label="Iniciar sesión" onPress={submit} loading={busy} />
       </Card>
       <View style={{ alignItems: 'center', gap: t.spacing.xs }}>
         <AppText muted>¿No tienes cuenta?</AppText>

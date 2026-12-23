@@ -36,18 +36,17 @@ export default function HomeScreen() {
         </AppText>
       </Card>
 
-      <View style={{ gap: t.spacing.xs }} accessible accessibilityLabel="Estado del servidor">
-        <AppText variant="caption" muted>
-          Servidor: {config.apiUrl}
-        </AppText>
-        {health.isSuccess ? (
-          <Badge tone="success" label="Conectado" />
-        ) : health.isError ? (
-          <Badge tone="danger" label="Sin conexión con el servidor" />
-        ) : (
-          <Badge label="Comprobando conexión…" />
-        )}
-      </View>
+      {health.isError ? (
+        <View style={{ gap: t.spacing.xs }} accessible accessibilityRole="alert">
+          <Badge tone="danger" label="Sin conexión. Revisa tu internet." />
+          {/* Solo en desarrollo: ayuda a ver a que backend apunta el celular. */}
+          {__DEV__ ? (
+            <AppText variant="caption" muted>
+              {config.apiUrl}
+            </AppText>
+          ) : null}
+        </View>
+      ) : null}
     </Screen>
   );
 }

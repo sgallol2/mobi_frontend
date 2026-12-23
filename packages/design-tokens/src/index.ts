@@ -1,9 +1,11 @@
 /**
  * Tokens de diseno compartidos por citizen-app (React Native) y admin-panel (Vue).
  *
- * PROVISIONALES: no hay identidad de marca todavia. Son una paleta neutra que cumple
- * WCAG AA (texto normal >= 4.5:1 sobre su fondo); el esquema `highContrast` apunta a AAA (>= 7:1).
- * Cuando llegue la marca solo deberia cambiar este archivo.
+ * Fuente: Manual de Marca Mobi (negocio/). Texto normal >= 4.5:1 sobre su fondo (WCAG AA);
+ * el esquema `highContrast` apunta a AAA (>= 7:1) en el texto.
+ *
+ * Los colores de estado (success, warning, danger, neutral) son FONDOS: nunca se usan como color
+ * de letra. Encima va `onStatus`. Para texto o bordes de error existe `errorText`.
  *
  * Solo valores planos (numeros y cadenas) para que cualquier framework los consuma:
  * React Native los usa tal cual; en Vue se pueden volcar a variables CSS.
@@ -14,55 +16,77 @@ export type ColorScheme = {
   surface: string;
   surfaceMuted: string;
   border: string;
+  /** Borde de controles que hay que distinguir del fondo (campos, opciones). */
+  borderStrong: string;
   text: string;
   textMuted: string;
   primary: string;
+  primaryPressed: string;
   onPrimary: string;
   primarySoft: string;
+  disabled: string;
+  onDisabled: string;
   success: string;
   successSoft: string;
   warning: string;
   warningSoft: string;
   danger: string;
   dangerSoft: string;
+  neutral: string;
+  onStatus: string;
+  errorText: string;
   focus: string;
 };
 
 export const colors: { default: ColorScheme; highContrast: ColorScheme } = {
   default: {
-    background: '#F6F7F9',
+    background: '#FAFAFA',
     surface: '#FFFFFF',
-    surfaceMuted: '#EEF0F3',
-    border: '#C9CED6',
-    text: '#14181F',
-    textMuted: '#4B5563',
-    primary: '#1F4FD1',
+    surfaceMuted: '#E9E6EF',
+    border: '#BFBCC4',
+    borderStrong: '#737077',
+    text: '#222222',
+    textMuted: '#68656C',
+    primary: '#340458',
+    primaryPressed: '#22003E',
     onPrimary: '#FFFFFF',
-    primarySoft: '#E4EBFC',
-    success: '#17663A',
-    successSoft: '#E3F4EA',
-    warning: '#8A4B00',
-    warningSoft: '#FDF1DE',
-    danger: '#B42318',
-    dangerSoft: '#FDE8E6',
-    focus: '#1F4FD1',
+    primarySoft: '#E9E6EF',
+    disabled: '#E9E6EF',
+    onDisabled: '#737077',
+    success: '#91D34F',
+    successSoft: '#CEF4B1',
+    warning: '#FFD83D',
+    warningSoft: '#FFF0BB',
+    danger: '#FF823D',
+    dangerSoft: '#FFD6C3',
+    neutral: '#BFBCC4',
+    onStatus: '#222222',
+    errorText: '#AF4C09',
+    focus: '#340458',
   },
   highContrast: {
     background: '#FFFFFF',
     surface: '#FFFFFF',
     surfaceMuted: '#FFFFFF',
     border: '#000000',
+    borderStrong: '#000000',
     text: '#000000',
-    textMuted: '#1A1A1A',
-    primary: '#0033A0',
+    textMuted: '#1D1D1B',
+    primary: '#22003E',
+    primaryPressed: '#000000',
     onPrimary: '#FFFFFF',
     primarySoft: '#FFFFFF',
-    success: '#0B4D26',
+    disabled: '#FFFFFF',
+    onDisabled: '#4A474E',
+    success: '#CEF4B1',
     successSoft: '#FFFFFF',
-    warning: '#5C3200',
+    warning: '#FFF0BB',
     warningSoft: '#FFFFFF',
-    danger: '#8A1A10',
+    danger: '#FFB18B',
     dangerSoft: '#FFFFFF',
+    neutral: '#E9E6EF',
+    onStatus: '#000000',
+    errorText: '#6E2F05',
     focus: '#000000',
   },
 };
@@ -70,17 +94,25 @@ export const colors: { default: ColorScheme; highContrast: ColorScheme } = {
 /** Escala de espaciado en px (dp en movil). */
 export const spacing = { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 
-export const radius = { sm: 6, md: 10, lg: 16, pill: 999 } as const;
+export const radius = { sm: 6, md: 14, lg: 16, pill: 999 } as const;
 
 /** Tamanos base: en movil escalan con el tamano de letra del sistema (no se bloquea). */
 export const typography = {
-  fontSize: { caption: 13, body: 16, bodyLarge: 18, title: 22, display: 28 },
-  lineHeight: { caption: 18, body: 22, bodyLarge: 26, title: 28, display: 34 },
-  fontWeight: { regular: '400', medium: '500', bold: '700' },
+  fontSize: { caption: 14, body: 16, bodyLarge: 18, title: 22, display: 28 },
+  lineHeight: { caption: 20, body: 22, bodyLarge: 26, title: 28, display: 34 },
+  /** Cada grosor es una familia: React Native no combina fontWeight con fuentes cargadas. */
+  fontFamily: {
+    heading: 'PlusJakartaSans_700Bold',
+    body: 'Inter_400Regular',
+    medium: 'Inter_500Medium',
+    semibold: 'Inter_600SemiBold',
+  },
 } as const;
 
 /** Area tactil minima (WCAG 2.5.5 / guias de Android e iOS). */
 export const touchTarget = { min: 48 } as const;
+
+export const buttonHeight = 56;
 
 /** Grosor del borde en el esquema de alto contraste y del indicador de foco. */
 export const borderWidth = { default: 1, highContrast: 2, focus: 3 } as const;

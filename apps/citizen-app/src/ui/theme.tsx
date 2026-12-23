@@ -1,4 +1,4 @@
-import { borderWidth, colors, ColorScheme, radius, spacing, touchTarget, typography } from '@mobi/design-tokens';
+import { borderWidth, buttonHeight, colors, ColorScheme, radius, spacing, touchTarget, typography } from '@mobi/design-tokens';
 import { createContext, ReactNode, useContext, useMemo } from 'react';
 
 export type Theme = {
@@ -9,6 +9,7 @@ export type Theme = {
   radius: typeof radius;
   type: typeof typography;
   touch: number;
+  buttonHeight: number;
 };
 
 function buildTheme(highContrast: boolean): Theme {
@@ -20,6 +21,7 @@ function buildTheme(highContrast: boolean): Theme {
     radius,
     type: typography,
     touch: touchTarget.min,
+    buttonHeight,
   };
 }
 
