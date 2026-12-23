@@ -1,27 +1,42 @@
+import { useIsFocused } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList, Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNetworkRoutes, useRouteGeoJson } from '@/api/queries';
+import { useNetworkRoutes, useRouteGeoJson, useVehiclePositions } from '@/api/queries';
 import type { NetworkRoute, RouteStopFeature, WheelchairBoarding } from '@/api/types';
+import {
+  formatAge,
+  LiveVehicle,
+  MapSelection,
+  STALE_AFTER_S,
+  vehiclesGeoJson,
+  vehiclesOfRoute,
+} from '@/map/live-vehicles';
 import RouteMap from '@/map/route-map';
 import { AppText, Badge, Button, Card, ErrorState, Loading } from '@/ui/components';
+import { Icon, IconName } from '@/ui/icon';
 import { useTheme } from '@/ui/theme';
 
 const routeLabel = (r: NetworkRoute) => [r.shortName, r.longName].filter(Boolean).join(' · ') || r.routeId;
 
 /** El color nunca va solo: cada estado de accesibilidad lleva su texto. */
-const ACCESSIBILITY: Record<WheelchairBoarding, { tone: 'success' | 'danger' | 'warning'; label: string }> = {
+const ACCESSIBILITY: Record<WheelchairBoarding, { tone: 'success' | 'danger' | 'neutral'; label: string }> = {
   ACCESSIBLE: { tone: 'success', label: 'Accesible en silla de ruedas' },
   NOT_ACCESSIBLE: { tone: 'danger', label: 'No accesible en silla de ruedas' },
-  UNKNOWN: { tone: 'warning', label: 'Accesibilidad sin confirmar' },
+  UNKNOWN: { tone: 'neutral', label: 'Accesibilidad sin confirmar' },
 };
+
+const busName = (v: LiveVehicle) => (v.label ? `Bus ${v.label}` : 'Bus sin placa');
+
+type ListMode = 'none' | 'stops' | 'vehicles';
 
 export default function MapScreen() {
   const t = useTheme();
+  const focused = useIsFocused();
   const routes = useNetworkRoutes();
   const [chosenRouteId, setRouteId] = useState<string>();
-  const [selectedStopId, setSelectedStopId] = useState<string | null>(null);
-  const [showList, setShowList] = useState(false);
+  const [selection, setSelection] = useState<MapSelection>(null);
+  const [listMode, setListMode] = useState<ListMode>('none');
 
   const list = routes.data?.routes ?? [];
   // Sin eleccion, la primera ruta (hoy la red solo tiene la 041).
@@ -32,12 +47,24 @@ export default function MapScreen() {
     () => (geo.data?.features ?? []).filter((f): f is RouteStopFeature => f.properties.kind === 'stop'),
     [geo.data],
   );
-  const selected = stops.find((s) => s.properties.stopId === selectedStopId) ?? null;
+
+  const positions = useVehiclePositions(focused && !!routeId);
+  const vehicles = useMemo(
+    () => (positions.data && routeId ? vehiclesOfRoute(positions.data, routeId) : []),
+    [positions.data, routeId],
+  );
+  const vehiclesFc = useMemo(() => vehiclesGeoJson(vehicles), [vehicles]);
+  const accessibleCount = vehicles.filter((v) => v.wheelchair === 'ACCESSIBLE').length;
+
+  const selectedStop = selection?.kind === 'stop' ? stops.find((s) => s.properties.stopId === selection.id) : undefined;
+  // Un bus que deja de reportar sale del feed: su tarjeta desaparece sola.
+  const selectedVehicle = selection?.kind === 'vehicle' ? vehicles.find((v) => v.id === selection.id) : undefined;
 
   const selectRoute = (id: string) => {
     setRouteId(id);
-    setSelectedStopId(null);
+    setSelection(null);
   };
+  const toggleList = (mode: ListMode) => setListMode((m) => (m === mode ? 'none' : mode));
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: t.c.background }}>
@@ -56,6 +83,15 @@ export default function MapScreen() {
           </View>
         ) : geo.data ? (
           <AppText muted>Ruta {routeLabel(geo.data.route)}</AppText>
+        ) : null}
+        {geo.data ? (
+          <LiveSummary
+            count={vehicles.length}
+            accessible={accessibleCount}
+            updatedAt={positions.dataUpdatedAt}
+            error={positions.isError}
+            loading={positions.isPending}
+          />
         ) : null}
       </View>
 
@@ -80,35 +116,61 @@ export default function MapScreen() {
           <View style={{ flex: 1, borderTopWidth: t.border, borderBottomWidth: t.border, borderColor: t.c.border }}>
             <RouteMap
               geojson={geo.data}
-              selectedStopId={selectedStopId}
+              vehicles={vehiclesFc}
+              selectedKind={selection?.kind ?? null}
+              selectedId={selection?.id ?? null}
               highContrast={t.highContrast}
-              onSelectStop={async (id) => setSelectedStopId(id)}
+              onSelect={async (sel) => setSelection(sel)}
               dom={{ style: { flex: 1 }, scrollEnabled: false }}
             />
           </View>
 
-          <View style={{ padding: t.spacing.lg, gap: t.spacing.md, maxHeight: '45%' }}>
-            {selected ? (
-              <StopDetails stop={selected} total={stops.length} onClose={() => setSelectedStopId(null)} />
+          <View style={{ padding: t.spacing.lg, gap: t.spacing.sm, maxHeight: '45%' }}>
+            {selectedStop ? (
+              <StopDetails stop={selectedStop} total={stops.length} onClose={() => setSelection(null)} />
+            ) : selectedVehicle ? (
+              <VehicleDetails vehicle={selectedVehicle} onClose={() => setSelection(null)} />
             ) : (
-              <AppText muted accessibilityLiveRegion="polite">
-                Toca un paradero en el mapa o búscalo en la lista.
-              </AppText>
+              <AppText muted>Toca un paradero o un bus en el mapa, o búscalos en las listas.</AppText>
             )}
-            <Button
-              label={showList ? 'Ocultar lista de paraderos' : `Ver lista de paraderos (${stops.length})`}
-              variant="ghost"
-              onPress={() => setShowList((v) => !v)}
-            />
-            {showList ? (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing.sm }}>
+              <Button
+                label={listMode === 'stops' ? 'Ocultar paraderos' : `Paraderos (${stops.length})`}
+                variant="ghost"
+                onPress={() => toggleList('stops')}
+              />
+              <Button
+                label={listMode === 'vehicles' ? 'Ocultar buses' : `Buses en vivo (${vehicles.length})`}
+                variant="ghost"
+                onPress={() => toggleList('vehicles')}
+              />
+            </View>
+            {listMode === 'stops' ? (
               <FlatList
                 data={stops}
                 keyExtractor={(s) => s.properties.stopId}
                 renderItem={({ item }) => (
-                  <StopRow
-                    stop={item}
-                    selected={item.properties.stopId === selectedStopId}
-                    onPress={() => setSelectedStopId(item.properties.stopId)}
+                  <ListRow
+                    lead={String(item.properties.sequence)}
+                    title={item.properties.name}
+                    a11yLabel={`Paradero ${item.properties.sequence}, ${item.properties.name}. ${ACCESSIBILITY[item.properties.wheelchairBoarding].label}`}
+                    selected={selection?.kind === 'stop' && selection.id === item.properties.stopId}
+                    onPress={() => setSelection({ kind: 'stop', id: item.properties.stopId })}
+                  />
+                )}
+              />
+            ) : listMode === 'vehicles' ? (
+              <FlatList
+                data={vehicles}
+                keyExtractor={(v) => v.id}
+                ListEmptyComponent={<AppText muted>No hay buses de esta ruta reportando en este momento.</AppText>}
+                renderItem={({ item }) => (
+                  <ListRow
+                    icon={item.wheelchair === 'ACCESSIBLE' ? 'accessible' : 'bus'}
+                    title={`${busName(item)} · ${formatAge(item.ageS)}`}
+                    a11yLabel={`${busName(item)}. ${ACCESSIBILITY[item.wheelchair].label}. Último reporte ${formatAge(item.ageS)}`}
+                    selected={selection?.kind === 'vehicle' && selection.id === item.id}
+                    onPress={() => setSelection({ kind: 'vehicle', id: item.id })}
                   />
                 )}
               />
@@ -117,6 +179,20 @@ export default function MapScreen() {
         </>
       )}
     </SafeAreaView>
+  );
+}
+
+function LiveSummary(props: { count: number; accessible: number; updatedAt: number; error: boolean; loading: boolean }) {
+  if (props.loading) return <AppText muted>Buscando buses en vivo…</AppText>;
+  if (props.error && !props.updatedAt) return <Badge tone="warning" label="No se pudieron cargar los buses en vivo" />;
+  const time = new Date(props.updatedAt).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  return (
+    <AppText muted>
+      {plural(props.count, 'bus en vivo', 'buses en vivo')} · {plural(props.accessible, 'accesible', 'accesibles')} ·
+      actualizado {time}
+      {props.error ? ' (sin conexión, datos anteriores)' : ''}
+    </AppText>
   );
 }
 
@@ -134,21 +210,44 @@ function StopDetails({ stop, total, onClose }: { stop: RouteStopFeature; total: 
         <AppText variant="title">{p.name}</AppText>
         {p.desc ? <AppText muted>{p.desc}</AppText> : null}
       </View>
-      <Badge tone={a11y.tone} label={a11y.label} />
+      <Badge tone={a11y.tone} label={a11y.label} icon={a11y.tone === 'success' ? 'accessible' : undefined} />
       <Button label="Cerrar" variant="ghost" onPress={onClose} />
     </Card>
   );
 }
 
-function StopRow({ stop, selected, onPress }: { stop: RouteStopFeature; selected: boolean; onPress: () => void }) {
+function VehicleDetails({ vehicle: v, onClose }: { vehicle: LiveVehicle; onClose: () => void }) {
   const t = useTheme();
-  const p = stop.properties;
+  const a11y = ACCESSIBILITY[v.wheelchair];
+  const stale = !(v.ageS < STALE_AFTER_S);
+  return (
+    <Card style={{ padding: t.spacing.md, gap: t.spacing.sm }}>
+      {/* Sin live region: la tarjeta se actualiza con cada refresco y el lector la repetiria sin parar. */}
+      <View accessible style={{ gap: t.spacing.xs }}>
+        <AppText variant="caption" muted>
+          Bus en vivo
+        </AppText>
+        <AppText variant="title">{busName(v)}</AppText>
+        <AppText muted>
+          Último reporte {formatAge(v.ageS)}
+          {v.speedKmh !== null ? ` · ${v.speedKmh} km/h` : ''}
+        </AppText>
+      </View>
+      <Badge tone={a11y.tone} label={a11y.label} icon={a11y.tone === 'success' ? 'accessible' : undefined} />
+      {stale ? <Badge tone="neutral" label="Sin reportes recientes: la posición puede no ser la actual" /> : null}
+      <Button label="Cerrar" variant="ghost" onPress={onClose} />
+    </Card>
+  );
+}
+
+function ListRow(props: { lead?: string; icon?: IconName; title: string; a11yLabel: string; selected: boolean; onPress: () => void }) {
+  const t = useTheme();
   return (
     <Pressable
-      onPress={onPress}
+      onPress={props.onPress}
       accessibilityRole="button"
-      accessibilityState={{ selected }}
-      accessibilityLabel={`Paradero ${p.sequence}, ${p.name}. ${ACCESSIBILITY[p.wheelchairBoarding].label}`}
+      accessibilityState={{ selected: props.selected }}
+      accessibilityLabel={props.a11yLabel}
       style={{
         minHeight: t.touch,
         flexDirection: 'row',
@@ -157,13 +256,19 @@ function StopRow({ stop, selected, onPress }: { stop: RouteStopFeature; selected
         paddingVertical: t.spacing.sm,
         borderBottomWidth: t.border,
         borderColor: t.c.border,
-        backgroundColor: selected ? t.c.primarySoft : 'transparent',
+        backgroundColor: props.selected ? t.c.primarySoft : 'transparent',
       }}
     >
-      <AppText bold style={{ minWidth: 28, textAlign: 'right' }}>
-        {p.sequence}
-      </AppText>
-      <AppText style={{ flex: 1 }}>{p.name}</AppText>
+      {props.icon ? (
+        <View style={{ minWidth: 28, alignItems: 'flex-end' }}>
+          <Icon name={props.icon} color={t.c.primary} />
+        </View>
+      ) : (
+        <AppText bold style={{ minWidth: 28, textAlign: 'right' }}>
+          {props.lead}
+        </AppText>
+      )}
+      <AppText style={{ flex: 1 }}>{props.title}</AppText>
     </Pressable>
   );
 }

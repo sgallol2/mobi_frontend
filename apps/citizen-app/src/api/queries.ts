@@ -8,6 +8,7 @@ import type {
   AccessibilityProfile,
   AccessibilityProfileInput,
   Consent,
+  GtfsRtVehiclePositionsFeed,
   Language,
   LegalDocuments,
   Me,
@@ -26,6 +27,7 @@ export const queryKeys = {
   accessibilityPolicy: ['accessibility', 'policy'],
   networkRoutes: ['network', 'routes'],
   routeGeoJson: (routeId: string) => ['network', 'routes', routeId, 'geojson'] as const,
+  vehiclePositions: ['monitoring', 'vehicle-positions'],
 } as const;
 const keys = queryKeys;
 
@@ -61,6 +63,21 @@ export function useRouteGeoJson(routeId: string | undefined) {
     queryFn: () => http<RouteGeoJson>(`/network/routes/${encodeURIComponent(routeId!)}/geojson`, { auth: false }),
     enabled: !!routeId,
     staleTime: 5 * 60_000,
+  });
+}
+
+/**
+ * Posiciones de los buses en vivo (feed GTFS-Realtime en JSON, publico). Se refresca cada 15 s
+ * solo mientras `enabled` (la pantalla del mapa esta enfocada).
+ */
+export function useVehiclePositions(enabled: boolean) {
+  const http = useHttp();
+  return useQuery({
+    queryKey: keys.vehiclePositions,
+    queryFn: () => http<GtfsRtVehiclePositionsFeed>('/monitoring/gtfs-rt/vehicle-positions.json', { auth: false }),
+    enabled,
+    refetchInterval: enabled ? 15_000 : false,
+    staleTime: 10_000,
   });
 }
 

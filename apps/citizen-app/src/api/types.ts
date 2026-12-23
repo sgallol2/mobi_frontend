@@ -106,3 +106,20 @@ export type RouteGeoJson = {
   bbox?: [minLon: number, minLat: number, maxLon: number, maxLat: number];
   features: (RouteShapeFeature | RouteStopFeature)[];
 };
+
+/** GET /monitoring/gtfs-rt/vehicle-positions.json (publico): FeedMessage GTFS-Realtime en JSON. */
+export type GtfsRtWheelchairAccessible = 'NO_VALUE' | 'UNKNOWN' | 'WHEELCHAIR_ACCESSIBLE' | 'WHEELCHAIR_INACCESSIBLE';
+
+export type GtfsRtVehiclePositionsFeed = {
+  header: { gtfsRealtimeVersion: string; incrementality: string; timestamp: number };
+  entity?: {
+    id: string;
+    vehicle: {
+      trip?: { routeId: string; tripId?: string; directionId?: number };
+      vehicle: { id: string; label?: string; wheelchairAccessible?: GtfsRtWheelchairAccessible };
+      position: { latitude: number; longitude: number; bearing?: number; speed?: number };
+      /** Segundos Unix del ultimo reporte. */
+      timestamp?: number;
+    };
+  }[];
+};

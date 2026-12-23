@@ -1,5 +1,6 @@
 'use dom';
 
+import { colors } from '@mobi/design-tokens';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { IS_DOM, type DOMProps } from 'expo/dom';
 import type {
@@ -14,6 +15,8 @@ import type {
 import maplibregl from 'maplibre-gl/dist/maplibre-gl-csp.js';
 import { useEffect, useRef } from 'react';
 import type { RouteGeoJson } from '@/api/types';
+import type { MapSelection, VehiclesGeoJson } from './live-vehicles';
+import { VehicleAnimator } from './vehicle-animator';
 
 /**
  * Mapa de una ruta con MapLibre GL JS. Es un componente DOM de Expo: en web se renderiza tal cual
@@ -28,38 +31,55 @@ const VALLEY_BOUNDS: [number, number, number, number] = [-75.8, 5.98, -75.25, 6.
 const MEDELLIN_CENTER: [number, number] = [-75.5636, 6.2518];
 
 const SOURCE = 'route';
+const VEHICLES = 'vehicles';
 // EXPO_BASE_URL suele ser '/': sin quitar la barra final quedaria '//vendor/...' (otro host).
 maplibregl.setWorkerUrl(`${(process.env.EXPO_BASE_URL ?? '').replace(/\/+$/, '')}/vendor/maplibre-gl-csp-worker.js`);
 const isKind = (kind: 'shape' | 'stop'): ExpressionSpecification => ['==', ['get', 'kind'], kind];
-const selectedFilter = (stopId: string | null): ExpressionSpecification => [
+const selectedStopFilter = (sel: MapSelection): ExpressionSpecification => [
   'all',
   isKind('stop'),
-  ['==', ['get', 'stopId'], stopId ?? ''],
+  ['==', ['get', 'stopId'], sel?.kind === 'stop' ? sel.id : ''],
+];
+const selectedVehicleFilter = (sel: MapSelection): ExpressionSpecification => [
+  '==',
+  ['get', 'vehicleId'],
+  sel?.kind === 'vehicle' ? sel.id : '',
 ];
 
 export default function RouteMap({
   geojson,
-  selectedStopId,
+  vehicles,
+  selectedKind,
+  selectedId,
   highContrast,
-  onSelectStop,
+  onSelect,
 }: {
   geojson: RouteGeoJson;
-  selectedStopId: string | null;
+  /** Buses en vivo de la ruta (se actualiza cada pocos segundos). */
+  vehicles: VehiclesGeoJson;
+  /** Seleccion en dos props planas: los efectos dependen de valores, no de un objeto nuevo en cada render. */
+  selectedKind: 'stop' | 'vehicle' | null;
+  selectedId: string | null;
   highContrast: boolean;
-  /** null = se toco el mapa fuera de un paradero. */
-  onSelectStop: (stopId: string | null) => Promise<void>;
+  /** null = se toco el mapa fuera de un paradero o bus. */
+  onSelect: (selection: MapSelection) => Promise<void>;
   dom?: DOMProps;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const loaded = useRef(false);
+  const animator = useRef<VehicleAnimator | null>(null);
+  const frameRequest = useRef<number | null>(null);
+  const lastDraw = useRef(0);
+  const selection: MapSelection = selectedKind && selectedId ? { kind: selectedKind, id: selectedId } : null;
   // Ultimos valores de las props, para los manejadores registrados una sola vez.
-  const latest = useRef({ geojson, selectedStopId, onSelectStop });
+  const latest = useRef({ geojson, vehicles, selection, onSelect });
   useEffect(() => {
-    latest.current = { geojson, selectedStopId, onSelectStop };
+    latest.current = { geojson, vehicles, selection, onSelect };
   });
 
-  const color = `#${geojson.route.color ?? '1565C0'}`;
+  // Color de marca, no el del operador que llega en `geojson.route.color`.
+  const color = (highContrast ? colors.highContrast : colors.default).primary;
 
   // Crear el mapa una vez por esquema de colores (el alto contraste cambia grosores y bordes).
   useEffect(() => {
@@ -81,17 +101,26 @@ export default function RouteMap({
     });
     map.current = m;
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    const outline = highContrast ? '#000000' : '#FFFFFF';
 
     m.on('load', () => {
-      const { geojson: data, selectedStopId: selected } = latest.current;
+      const { geojson: data, vehicles: buses, selection: sel } = latest.current;
       m.addSource(SOURCE, { type: 'geojson', data: asSourceData(data) });
+      // Respetar "reducir movimiento" del sistema: los buses saltan en vez de deslizarse.
+      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+      animator.current = new VehicleAnimator(reduceMotion);
+      animator.current.setRoute(data);
+      animator.current.update(buses, performance.now());
+      m.addSource(VEHICLES, { type: 'geojson', data: asSourceData(animator.current.frame(performance.now()).data) });
+
+      // Ruta: trazado con borde y paraderos.
       m.addLayer({
         id: 'shape-casing',
         type: 'line',
         source: SOURCE,
         filter: isKind('shape'),
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': highContrast ? '#000000' : '#FFFFFF', 'line-width': highContrast ? 12 : 9 },
+        paint: { 'line-color': outline, 'line-width': highContrast ? 12 : 9 },
       });
       m.addLayer({
         id: 'shape-line',
@@ -117,11 +146,54 @@ export default function RouteMap({
         id: 'stop-selected',
         type: 'circle',
         source: SOURCE,
-        filter: selectedFilter(selected),
+        filter: selectedStopFilter(sel),
         paint: {
           'circle-radius': 12,
           'circle-color': color,
-          'circle-stroke-color': highContrast ? '#000000' : '#FFFFFF',
+          'circle-stroke-color': outline,
+          'circle-stroke-width': 4,
+        },
+      });
+
+      // Buses: punto oscuro; los accesibles llevan ademas un anillo verde (la tarjeta lo dice en texto).
+      // Sin reporte reciente se atenuan.
+      const staleOpacity: ExpressionSpecification = ['case', ['get', 'stale'], 0.45, 1];
+      m.addLayer({
+        id: 'vehicles-accessible',
+        type: 'circle',
+        source: VEHICLES,
+        filter: ['==', ['get', 'accessible'], true],
+        paint: {
+          'circle-radius': 14,
+          'circle-color': colors.default.success,
+          'circle-stroke-color': outline,
+          'circle-stroke-width': 2,
+          'circle-opacity': staleOpacity,
+          'circle-stroke-opacity': staleOpacity,
+        },
+      });
+      m.addLayer({
+        id: 'vehicles',
+        type: 'circle',
+        source: VEHICLES,
+        paint: {
+          'circle-radius': 9,
+          'circle-color': colors.default.text,
+          'circle-stroke-color': '#FFFFFF',
+          'circle-stroke-width': highContrast ? 3 : 2.5,
+          'circle-opacity': staleOpacity,
+          'circle-stroke-opacity': staleOpacity,
+        },
+      });
+      m.addLayer({
+        id: 'vehicle-selected',
+        type: 'circle',
+        source: VEHICLES,
+        filter: selectedVehicleFilter(sel),
+        paint: {
+          'circle-radius': 18,
+          'circle-color': 'rgba(0,0,0,0)',
+          'circle-stroke-color': highContrast ? '#000000' : color,
           'circle-stroke-width': 4,
         },
       });
@@ -130,18 +202,29 @@ export default function RouteMap({
     });
 
     m.on('click', (e: MapMouseEvent) => {
-      // Area de toque generosa: un paradero a 12 px del dedo cuenta como tocado.
+      // Area de toque generosa (12 px alrededor del dedo). Un bus tapa al paradero que tenga debajo.
       const box: [PointLike, PointLike] = [
         [e.point.x - 12, e.point.y - 12],
         [e.point.x + 12, e.point.y + 12],
       ];
-      const hit = m.queryRenderedFeatures(box, { layers: ['stops'] })[0];
-      void latest.current.onSelectStop((hit?.properties?.stopId as string | undefined) ?? null);
+      const bus = m.queryRenderedFeatures(box, { layers: ['vehicles'] })[0];
+      const stop = bus ? undefined : m.queryRenderedFeatures(box, { layers: ['stops'] })[0];
+      const sel: MapSelection = bus
+        ? { kind: 'vehicle', id: String(bus.properties.vehicleId) }
+        : stop
+          ? { kind: 'stop', id: String(stop.properties.stopId) }
+          : null;
+      void latest.current.onSelect(sel);
     });
-    m.on('mouseenter', 'stops', () => (m.getCanvas().style.cursor = 'pointer'));
-    m.on('mouseleave', 'stops', () => (m.getCanvas().style.cursor = ''));
+    for (const layer of ['stops', 'vehicles']) {
+      m.on('mouseenter', layer, () => (m.getCanvas().style.cursor = 'pointer'));
+      m.on('mouseleave', layer, () => (m.getCanvas().style.cursor = ''));
+    }
 
     return () => {
+      if (frameRequest.current !== null) cancelAnimationFrame(frameRequest.current);
+      frameRequest.current = null;
+      animator.current = null;
       loaded.current = false;
       map.current = null;
       m.remove();
@@ -153,32 +236,61 @@ export default function RouteMap({
     const m = map.current;
     if (!m || !loaded.current) return;
     (m.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(asSourceData(geojson));
+    animator.current?.setRoute(geojson);
     fitRoute(m, geojson, true);
   }, [geojson]);
 
-  // Paradero seleccionado (desde el mapa o desde la lista): resaltarlo y llevarlo a la vista.
+  // Nuevas posiciones de los buses: el animador las desliza por la ruta; la camara se queda quieta.
+  useEffect(() => {
+    const m = map.current;
+    const anim = animator.current;
+    if (!m || !loaded.current || !anim) return;
+    anim.update(vehicles, performance.now());
+    const draw = (now: number) => {
+      frameRequest.current = null;
+      const { data, moving } = anim.frame(now);
+      // ~20 cuadros por segundo bastan para un bus y le ahorran trabajo a la WebView.
+      if (now - lastDraw.current >= 50 || !moving) {
+        lastDraw.current = now;
+        (m.getSource(VEHICLES) as GeoJSONSource | undefined)?.setData(asSourceData(data));
+      }
+      if (moving) frameRequest.current = requestAnimationFrame(draw);
+    };
+    if (frameRequest.current !== null) cancelAnimationFrame(frameRequest.current);
+    frameRequest.current = requestAnimationFrame(draw);
+  }, [vehicles]);
+
+  // Seleccion (desde el mapa o desde la lista): resaltar y llevar a la vista solo cuando cambia.
   useEffect(() => {
     const m = map.current;
     if (!m || !loaded.current) return;
-    m.setFilter('stop-selected', selectedFilter(selectedStopId));
-    const stop = geojson.features.find((f) => f.properties.kind === 'stop' && f.properties.stopId === selectedStopId);
-    if (stop?.geometry.type === 'Point') {
-      m.easeTo({ center: stop.geometry.coordinates, zoom: Math.max(m.getZoom(), 15.5), duration: 600 });
+    const sel: MapSelection = selectedKind && selectedId ? { kind: selectedKind, id: selectedId } : null;
+    m.setFilter('stop-selected', selectedStopFilter(sel));
+    m.setFilter('vehicle-selected', selectedVehicleFilter(sel));
+    const { geojson: data, vehicles: buses } = latest.current;
+    const center =
+      sel?.kind === 'stop'
+        ? data.features.find((f) => f.properties.kind === 'stop' && f.properties.stopId === sel.id)?.geometry
+        : sel?.kind === 'vehicle'
+          ? buses.features.find((f) => f.properties.vehicleId === sel.id)?.geometry
+          : undefined;
+    if (center?.type === 'Point') {
+      m.easeTo({ center: center.coordinates, zoom: Math.max(m.getZoom(), 15.5), duration: 600 });
     }
-  }, [selectedStopId, geojson]);
+  }, [selectedKind, selectedId]);
 
   return (
     <div
       ref={container}
       role="img"
-      aria-label={`Mapa de la ruta ${geojson.route.shortName ?? geojson.route.routeId}`}
+      aria-label={`Mapa de la ruta ${geojson.route.shortName ?? geojson.route.routeId} con sus paraderos y buses en vivo`}
       style={{ position: 'relative', width: '100%', height: '100%', minHeight: 240, flex: 1 }}
     />
   );
 }
 
-/** Nuestro tipo es GeoJSON valido; MapLibre usa el de @types/geojson. */
-const asSourceData = (data: RouteGeoJson) => data as unknown as GeoJSONSourceSpecification['data'];
+/** Nuestros tipos son GeoJSON valido; MapLibre usa los de @types/geojson. */
+const asSourceData = (data: RouteGeoJson | VehiclesGeoJson) => data as unknown as GeoJSONSourceSpecification['data'];
 
 function fitRoute(m: maplibregl.Map, data: RouteGeoJson, animate: boolean) {
   if (!data.bbox) return;
