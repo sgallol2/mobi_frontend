@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { ApiError } from '@/api/http';
-import { MIN_SEARCH_LENGTH, usePlaceSearch } from '@/api/queries';
+import { MIN_SEARCH_LENGTH, usePlaceAtPoint, usePlaceSearch } from '@/api/queries';
 import type { Place } from '@/api/types';
-import { AppText, Button, ErrorState, TextField } from '@/ui/components';
+import { AppText, Button, Card, ErrorState, TextField } from '@/ui/components';
 import { useTheme } from '@/ui/theme';
 
 /** Origen y destino del viaje: se eligen buscando por nombre o tocando el mapa. */
@@ -54,6 +54,53 @@ export function EndpointRow({
     </Pressable>
   );
 }
+
+/** Direccion de un punto tocado en el mapa, para usarlo como origen o destino. */
+export function TappedPointCard({
+  point,
+  onUse,
+  onClose,
+}: {
+  point: Endpoint;
+  onUse: (kind: EndpointKind, endpoint: Endpoint) => void;
+  onClose: () => void;
+}) {
+  const t = useTheme();
+  const lookup = usePlaceAtPoint(point);
+  const place = lookup.data?.place;
+  const title = place?.label ?? (lookup.isLoading ? 'Buscando la dirección…' : 'Punto en el mapa');
+  // Sin direccion (o sin servicio) el punto sigue sirviendo: se muestran sus coordenadas.
+  const detail = place ? place.context : `${point.lat}, ${point.lon}`;
+  return (
+    <Card style={{ padding: t.spacing.md, gap: t.spacing.sm }}>
+      <View accessible accessibilityLiveRegion="polite" style={{ gap: t.spacing.xxs }}>
+        <AppText variant="title">{title}</AppText>
+        {detail ? <AppText muted>{detail}</AppText> : null}
+        {place ? (
+          <AppText variant="caption" muted>
+            {ATTRIBUTION}
+          </AppText>
+        ) : null}
+      </View>
+      {/* Una sola fila: apilados, el ultimo boton quedaba bajo la barra de pestanas. */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: t.spacing.sm }}>
+        {(['origin', 'destination'] as const).map((kind) => (
+          <Button
+            key={kind}
+            label={ENDPOINT_NAMES[kind]}
+            hint={`Usar este punto como ${ENDPOINT_NAMES[kind].toLowerCase()}`}
+            variant="secondary"
+            onPress={() => onUse(kind, { ...point, label: place ? placeName(place) : undefined })}
+          />
+        ))}
+        <Button label="Cerrar" variant="ghost" onPress={onClose} />
+      </View>
+    </Card>
+  );
+}
+
+/** Nombre corto para las filas de origen y destino: via y barrio. */
+export const placeName = (p: Place) => [p.label, p.context.split(', ')[0]].filter(Boolean).join(', ');
 
 export function PlacePicker({
   kind,

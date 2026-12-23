@@ -47,7 +47,8 @@ perfil cambia los colores de toda la app.
 
 En la pestana Mapa se eligen buscando por nombre o tocando el mapa (o un paradero). Usa
 `GET /journeys/places/search` y `/reverse`; la busqueda necesita Photon (ver
-`mobi_backend/src/modules/journeys/README.md`). Aun no se planea la ruta entre ambos.
+`mobi_backend/src/modules/journeys/README.md`). Tocar un punto vacio del mapa muestra su
+direccion y permite usarlo como origen o destino. Aun no se planea la ruta entre ambos.
 
 ## Registro
 

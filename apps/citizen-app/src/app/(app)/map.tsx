@@ -13,7 +13,7 @@ import {
   vehiclesOfRoute,
 } from '@/map/live-vehicles';
 import RouteMap from '@/map/route-map';
-import { Endpoint, EndpointKind, EndpointRow, PlacePicker } from '@/map/trip-endpoints';
+import { Endpoint, EndpointKind, EndpointRow, placeName, PlacePicker, TappedPointCard } from '@/map/trip-endpoints';
 import { AppText, Badge, Button, Card, ErrorState, Loading } from '@/ui/components';
 import { Icon, IconName } from '@/ui/icon';
 import { useTheme } from '@/ui/theme';
@@ -41,6 +41,8 @@ export default function MapScreen() {
   const [trip, setTrip] = useState<Partial<Record<EndpointKind, Endpoint>>>({});
   /** Extremo del viaje que se esta eligiendo; mientras tanto, tocar el mapa lo fija. */
   const [editing, setEditing] = useState<EndpointKind | null>(null);
+  /** Punto tocado sin estar eligiendo un extremo: se muestra su direccion. */
+  const [tapped, setTapped] = useState<Endpoint | null>(null);
   const originName = useEndpointName(trip.origin);
   const destinationName = useEndpointName(trip.destination);
 
@@ -66,6 +68,9 @@ export default function MapScreen() {
   // Un bus que deja de reportar sale del feed: su tarjeta desaparece sola.
   const selectedVehicle = selection?.kind === 'vehicle' ? vehicles.find((v) => v.id === selection.id) : undefined;
 
+  // La tarjeta del punto tocado ocupa el panel inferior completo; un paradero o bus elegido tiene prioridad.
+  const tappedCard = selectedStop || selectedVehicle ? null : tapped;
+
   const selectRoute = (id: string) => {
     setRouteId(id);
     setSelection(null);
@@ -74,16 +79,22 @@ export default function MapScreen() {
   const setEndpoint = (kind: EndpointKind, value: Endpoint | undefined) => {
     setTrip((current) => ({ ...current, [kind]: value }));
     setEditing(null);
+    setTapped(null);
   };
   const onMapPress = (sel: MapSelection, lat: number, lon: number) => {
-    if (!editing) return setSelection(sel);
+    // Cinco decimales (~1 m) bastan para nombrar el punto.
+    const point = { lat: Number(lat.toFixed(5)), lon: Number(lon.toFixed(5)) };
+    if (!editing) {
+      setSelection(sel);
+      setTapped(sel ? null : point);
+      return;
+    }
     const stop = sel?.kind === 'stop' ? stops.find((s) => s.properties.stopId === sel.id) : undefined;
     if (stop) {
       const [stopLon, stopLat] = stop.geometry.coordinates;
       setEndpoint(editing, { lat: stopLat, lon: stopLon, label: stop.properties.name });
     } else {
-      // Cinco decimales (~1 m) bastan para nombrar el punto.
-      setEndpoint(editing, { lat: Number(lat.toFixed(5)), lon: Number(lon.toFixed(5)) });
+      setEndpoint(editing, point);
     }
   };
 
@@ -138,7 +149,7 @@ export default function MapScreen() {
             ) : null}
           </View>
         ) : null}
-        {geo.data && !editing ? (
+        {geo.data && !editing && !tappedCard ? (
           <LiveSummary
             count={vehicles.length}
             accessible={accessibleCount}
@@ -167,7 +178,7 @@ export default function MapScreen() {
         <Loading label="Cargando la ruta…" />
       ) : (
         <>
-          <View style={{ flex: 1, minHeight: 220, borderTopWidth: t.border, borderBottomWidth: t.border, borderColor: t.c.border }}>
+          <View style={{ flex: 1, minHeight: 180, borderTopWidth: t.border, borderBottomWidth: t.border, borderColor: t.c.border }}>
             <RouteMap
               geojson={geo.data}
               vehicles={vehiclesFc}
@@ -178,19 +189,26 @@ export default function MapScreen() {
               originLon={trip.origin?.lon ?? null}
               destinationLat={trip.destination?.lat ?? null}
               destinationLon={trip.destination?.lon ?? null}
+              pinLat={editing ? null : (tapped?.lat ?? null)}
+              pinLon={editing ? null : (tapped?.lon ?? null)}
               onSelect={async (sel, lat, lon) => onMapPress(sel, lat, lon)}
               dom={{ style: { flex: 1 }, scrollEnabled: false }}
             />
           </View>
 
-          {editing ? null : (
+          {editing ? null : tappedCard ? (
+            // Desplazable por si la letra del sistema es grande o la pantalla pequena.
+            <ScrollView style={{ flexGrow: 0, flexShrink: 1, maxHeight: '45%' }} contentContainerStyle={{ padding: t.spacing.md }}>
+              <TappedPointCard point={tappedCard} onUse={setEndpoint} onClose={() => setTapped(null)} />
+            </ScrollView>
+          ) : (
             <View style={{ padding: t.spacing.lg, gap: t.spacing.sm, maxHeight: '45%' }}>
               {selectedStop ? (
                 <StopDetails stop={selectedStop} total={stops.length} onClose={() => setSelection(null)} />
               ) : selectedVehicle ? (
                 <VehicleDetails vehicle={selectedVehicle} onClose={() => setSelection(null)} />
               ) : (
-                <AppText muted>Toca un paradero o un bus en el mapa, o búscalos en las listas.</AppText>
+                <AppText muted>Toca el mapa para ver una dirección, o un paradero o un bus.</AppText>
               )}
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing.sm }}>
                 <Button
@@ -247,7 +265,7 @@ function useEndpointName(endpoint: Endpoint | undefined) {
   const lookup = usePlaceAtPoint(endpoint && !endpoint.label ? endpoint : undefined);
   if (!endpoint) return undefined;
   if (endpoint.label) return endpoint.label;
-  if (lookup.data?.place) return `Cerca de ${lookup.data.place.label}`;
+  if (lookup.data?.place) return `Cerca de ${placeName(lookup.data.place)}`;
   return lookup.isLoading ? 'Buscando el nombre…' : `Punto en el mapa (${endpoint.lat}, ${endpoint.lon})`;
 }
 

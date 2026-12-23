@@ -56,6 +56,8 @@ export default function RouteMap({
   originLon,
   destinationLat,
   destinationLon,
+  pinLat,
+  pinLon,
   onSelect,
 }: {
   geojson: RouteGeoJson;
@@ -70,6 +72,9 @@ export default function RouteMap({
   originLon: number | null;
   destinationLat: number | null;
   destinationLon: number | null;
+  /** Punto tocado del que se muestra la direccion. */
+  pinLat: number | null;
+  pinLon: number | null;
   /** null = se toco el mapa fuera de un paradero o bus. Siempre llega el punto tocado. */
   onSelect: (selection: MapSelection, lat: number, lon: number) => Promise<void>;
   dom?: DOMProps;
@@ -267,6 +272,14 @@ export default function RouteMap({
     );
     return () => markers.forEach((marker) => marker.remove());
   }, [originLat, originLon, destinationLat, destinationLon, highContrast, color]);
+
+  // Marcador del punto tocado; la camara no se mueve porque la persona ya lo esta viendo.
+  useEffect(() => {
+    const m = map.current;
+    if (!m || pinLat === null || pinLon === null) return;
+    const marker = new maplibregl.Marker({ color }).setLngLat([pinLon, pinLat]).addTo(m);
+    return () => void marker.remove();
+  }, [pinLat, pinLon, highContrast, color]);
 
   // Al cambiar un extremo del viaje: mostrar ambos, o acercarse al unico elegido.
   useEffect(() => {
