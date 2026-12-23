@@ -123,3 +123,12 @@ export type GtfsRtVehiclePositionsFeed = {
     };
   }[];
 };
+
+/** Lugar del geocodificador (GET /journeys/places/search y /reverse, requieren sesion). */
+export type Place = {
+  label: string;
+  /** Via, barrio o municipio, para distinguir homonimos. Puede ir vacio. */
+  context: string;
+  lat: number;
+  lon: number;
+};

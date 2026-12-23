@@ -43,6 +43,12 @@ perfil cambia los colores de toda la app.
 - Vista web: `npm run web -- --port 8082` (el 8081 lo ocupa `ingestion-receiver` del backend). El
   backend permite CORS desde `http://localhost:8082` (variable `CORS_ORIGINS`).
 
+## Mapa: origen y destino
+
+En la pestana Mapa se eligen buscando por nombre o tocando el mapa (o un paradero). Usa
+`GET /journeys/places/search` y `/reverse`; la busqueda necesita Photon (ver
+`mobi_backend/src/modules/journeys/README.md`). Aun no se planea la ruta entre ambos.
+
 ## Registro
 
 Bienvenida (inicio de sesion) → Terminos y politica de datos (obligatorios) → Perfil de

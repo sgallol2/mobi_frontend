@@ -52,6 +52,10 @@ export default function RouteMap({
   selectedKind,
   selectedId,
   highContrast,
+  originLat,
+  originLon,
+  destinationLat,
+  destinationLon,
   onSelect,
 }: {
   geojson: RouteGeoJson;
@@ -61,8 +65,13 @@ export default function RouteMap({
   selectedKind: 'stop' | 'vehicle' | null;
   selectedId: string | null;
   highContrast: boolean;
-  /** null = se toco el mapa fuera de un paradero o bus. */
-  onSelect: (selection: MapSelection) => Promise<void>;
+  /** Origen y destino del viaje, tambien en props planas. */
+  originLat: number | null;
+  originLon: number | null;
+  destinationLat: number | null;
+  destinationLon: number | null;
+  /** null = se toco el mapa fuera de un paradero o bus. Siempre llega el punto tocado. */
+  onSelect: (selection: MapSelection, lat: number, lon: number) => Promise<void>;
   dom?: DOMProps;
 }) {
   const container = useRef<HTMLDivElement>(null);
@@ -214,7 +223,7 @@ export default function RouteMap({
         : stop
           ? { kind: 'stop', id: String(stop.properties.stopId) }
           : null;
-      void latest.current.onSelect(sel);
+      void latest.current.onSelect(sel, e.lngLat.lat, e.lngLat.lng);
     });
     for (const layer of ['stops', 'vehicles']) {
       m.on('mouseenter', layer, () => (m.getCanvas().style.cursor = 'pointer'));
@@ -231,14 +240,48 @@ export default function RouteMap({
     };
   }, [highContrast, color]);
 
-  // Otra ruta: reemplazar datos y encuadrar.
+  // Otra ruta: reemplazar datos y encuadrar. Depende de la clave y no del objeto: en iOS/Android
+  // las props llegan copiadas en cada render y la camara se reencuadraria sin que la ruta cambie.
+  const routeKey = `${geojson.gtfsVersion}/${geojson.route.routeId}`;
   useEffect(() => {
     const m = map.current;
     if (!m || !loaded.current) return;
-    (m.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(asSourceData(geojson));
-    animator.current?.setRoute(geojson);
-    fitRoute(m, geojson, true);
-  }, [geojson]);
+    const data = latest.current.geojson;
+    (m.getSource(SOURCE) as GeoJSONSource | undefined)?.setData(asSourceData(data));
+    animator.current?.setRoute(data);
+    fitRoute(m, data, true);
+  }, [routeKey]);
+
+  // Marcadores de origen (A) y destino (B): la letra los distingue sin depender del color.
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    const points: [string, string, number | null, number | null][] = [
+      ['A', color, originLat, originLon],
+      ['B', colors.default.text, destinationLat, destinationLon],
+    ];
+    const markers = points.flatMap(([letter, background, lat, lon]) =>
+      lat === null || lon === null
+        ? []
+        : [new maplibregl.Marker({ element: endpointElement(letter, background) }).setLngLat([lon, lat]).addTo(m)],
+    );
+    return () => markers.forEach((marker) => marker.remove());
+  }, [originLat, originLon, destinationLat, destinationLon, highContrast, color]);
+
+  // Al cambiar un extremo del viaje: mostrar ambos, o acercarse al unico elegido.
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    const points: [number, number][] = [];
+    if (originLat !== null && originLon !== null) points.push([originLon, originLat]);
+    if (destinationLat !== null && destinationLon !== null) points.push([destinationLon, destinationLat]);
+    if (points.length === 2) {
+      const bounds = new maplibregl.LngLatBounds(points[0], points[0]).extend(points[1]);
+      m.fitBounds(bounds, { padding: 60, maxZoom: 15.5 });
+    } else if (points.length === 1) {
+      m.easeTo({ center: points[0], zoom: Math.max(m.getZoom(), 15), duration: 600 });
+    }
+  }, [originLat, originLon, destinationLat, destinationLon]);
 
   // Nuevas posiciones de los buses: el animador las desliza por la ruta; la camara se queda quieta.
   useEffect(() => {
@@ -287,6 +330,25 @@ export default function RouteMap({
       style={{ position: 'relative', width: '100%', height: '100%', minHeight: 240, flex: 1 }}
     />
   );
+}
+
+function endpointElement(letter: string, background: string) {
+  const el = document.createElement('div');
+  el.textContent = letter;
+  Object.assign(el.style, {
+    width: '30px',
+    height: '30px',
+    borderRadius: '50%',
+    background,
+    color: '#FFFFFF',
+    border: '3px solid #FFFFFF',
+    boxShadow: '0 0 0 2px #000000',
+    font: 'bold 15px sans-serif',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+  });
+  return el;
 }
 
 /** Nuestros tipos son GeoJSON valido; MapLibre usa los de @types/geojson. */

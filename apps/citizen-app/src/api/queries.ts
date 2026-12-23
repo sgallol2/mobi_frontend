@@ -13,6 +13,7 @@ import type {
   LegalDocuments,
   Me,
   NetworkRouteList,
+  Place,
   RouteGeoJson,
 } from './types';
 
@@ -28,6 +29,9 @@ export const queryKeys = {
   networkRoutes: ['network', 'routes'],
   routeGeoJson: (routeId: string) => ['network', 'routes', routeId, 'geojson'] as const,
   vehiclePositions: ['monitoring', 'vehicle-positions'],
+  placeSearch: (text: string, near?: { lat: number; lon: number }) =>
+    ['journeys', 'places', 'search', text, near?.lat ?? null, near?.lon ?? null] as const,
+  placeAtPoint: (lat: number, lon: number) => ['journeys', 'places', 'reverse', lat, lon] as const,
 } as const;
 const keys = queryKeys;
 
@@ -78,6 +82,34 @@ export function useVehiclePositions(enabled: boolean) {
     enabled,
     refetchInterval: enabled ? 15_000 : false,
     staleTime: 10_000,
+  });
+}
+
+/** El backend exige al menos estos caracteres para buscar. */
+export const MIN_SEARCH_LENGTH = 3;
+
+/** Sugerencias de lugares para un texto; `near` prioriza lo cercano. */
+export function usePlaceSearch(text: string, near?: { lat: number; lon: number }) {
+  const http = useHttp();
+  return useQuery({
+    queryKey: keys.placeSearch(text, near),
+    queryFn: () => {
+      const bias = near ? `&lat=${near.lat}&lon=${near.lon}` : '';
+      return http<{ places: Place[] }>(`/journeys/places/search?q=${encodeURIComponent(text)}${bias}`);
+    },
+    enabled: text.length >= MIN_SEARCH_LENGTH,
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** Nombre del lugar mas cercano a un punto marcado en el mapa; sin punto no consulta. */
+export function usePlaceAtPoint(point: { lat: number; lon: number } | undefined) {
+  const http = useHttp();
+  return useQuery({
+    queryKey: keys.placeAtPoint(point?.lat ?? 0, point?.lon ?? 0),
+    queryFn: () => http<{ place: Place | null }>(`/journeys/places/reverse?lat=${point!.lat}&lon=${point!.lon}`),
+    enabled: !!point,
+    staleTime: 5 * 60_000,
   });
 }
 

@@ -1,8 +1,8 @@
 import { useIsFocused } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { FlatList, Pressable, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNetworkRoutes, useRouteGeoJson, useVehiclePositions } from '@/api/queries';
+import { useNetworkRoutes, usePlaceAtPoint, useRouteGeoJson, useVehiclePositions } from '@/api/queries';
 import type { NetworkRoute, RouteStopFeature, WheelchairBoarding } from '@/api/types';
 import {
   formatAge,
@@ -13,6 +13,7 @@ import {
   vehiclesOfRoute,
 } from '@/map/live-vehicles';
 import RouteMap from '@/map/route-map';
+import { Endpoint, EndpointKind, EndpointRow, PlacePicker } from '@/map/trip-endpoints';
 import { AppText, Badge, Button, Card, ErrorState, Loading } from '@/ui/components';
 import { Icon, IconName } from '@/ui/icon';
 import { useTheme } from '@/ui/theme';
@@ -37,6 +38,11 @@ export default function MapScreen() {
   const [chosenRouteId, setRouteId] = useState<string>();
   const [selection, setSelection] = useState<MapSelection>(null);
   const [listMode, setListMode] = useState<ListMode>('none');
+  const [trip, setTrip] = useState<Partial<Record<EndpointKind, Endpoint>>>({});
+  /** Extremo del viaje que se esta eligiendo; mientras tanto, tocar el mapa lo fija. */
+  const [editing, setEditing] = useState<EndpointKind | null>(null);
+  const originName = useEndpointName(trip.origin);
+  const destinationName = useEndpointName(trip.destination);
 
   const list = routes.data?.routes ?? [];
   // Sin eleccion, la primera ruta (hoy la red solo tiene la 041).
@@ -65,13 +71,36 @@ export default function MapScreen() {
     setSelection(null);
   };
   const toggleList = (mode: ListMode) => setListMode((m) => (m === mode ? 'none' : mode));
+  const setEndpoint = (kind: EndpointKind, value: Endpoint | undefined) => {
+    setTrip((current) => ({ ...current, [kind]: value }));
+    setEditing(null);
+  };
+  const onMapPress = (sel: MapSelection, lat: number, lon: number) => {
+    if (!editing) return setSelection(sel);
+    const stop = sel?.kind === 'stop' ? stops.find((s) => s.properties.stopId === sel.id) : undefined;
+    if (stop) {
+      const [stopLon, stopLat] = stop.geometry.coordinates;
+      setEndpoint(editing, { lat: stopLat, lon: stopLon, label: stop.properties.name });
+    } else {
+      // Cinco decimales (~1 m) bastan para nombrar el punto.
+      setEndpoint(editing, { lat: Number(lat.toFixed(5)), lon: Number(lon.toFixed(5)) });
+    }
+  };
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: t.c.background }}>
       <View style={{ paddingHorizontal: t.spacing.lg, paddingVertical: t.spacing.md, gap: t.spacing.sm }}>
         <AppText variant="display">Mapa</AppText>
         {list.length > 1 ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing.sm }} accessibilityRole="radiogroup">
+          // Una sola fila deslizable: apiladas, las rutas dejan al mapa sin espacio.
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            accessibilityRole="radiogroup"
+            style={{ flexGrow: 0 }}
+            contentContainerStyle={{ gap: t.spacing.sm, padding: t.spacing.xxs }}
+          >
             {list.map((r) => (
               <Button
                 key={r.routeId}
@@ -80,11 +109,36 @@ export default function MapScreen() {
                 onPress={() => selectRoute(r.routeId)}
               />
             ))}
-          </View>
+          </ScrollView>
         ) : geo.data ? (
           <AppText muted>Ruta {routeLabel(geo.data.route)}</AppText>
         ) : null}
-        {geo.data ? (
+        {editing ? (
+          <PlacePicker
+            key={editing}
+            kind={editing}
+            near={trip[editing === 'origin' ? 'destination' : 'origin']}
+            onPick={(p) => setEndpoint(editing, { lat: p.lat, lon: p.lon, label: p.label })}
+            onClear={trip[editing] ? () => setEndpoint(editing, undefined) : undefined}
+            onCancel={() => setEditing(null)}
+          />
+        ) : geo.data ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: t.spacing.sm }}>
+            <View style={{ flex: 1, gap: t.spacing.sm }}>
+              <EndpointRow kind="origin" value={originName} onPress={() => setEditing('origin')} />
+              <EndpointRow kind="destination" value={destinationName} onPress={() => setEditing('destination')} />
+            </View>
+            {trip.origin || trip.destination ? (
+              <Button
+                label="Invertir"
+                hint="Intercambia el origen y el destino"
+                variant="ghost"
+                onPress={() => setTrip({ origin: trip.destination, destination: trip.origin })}
+              />
+            ) : null}
+          </View>
+        ) : null}
+        {geo.data && !editing ? (
           <LiveSummary
             count={vehicles.length}
             accessible={accessibleCount}
@@ -113,73 +167,88 @@ export default function MapScreen() {
         <Loading label="Cargando la ruta…" />
       ) : (
         <>
-          <View style={{ flex: 1, borderTopWidth: t.border, borderBottomWidth: t.border, borderColor: t.c.border }}>
+          <View style={{ flex: 1, minHeight: 220, borderTopWidth: t.border, borderBottomWidth: t.border, borderColor: t.c.border }}>
             <RouteMap
               geojson={geo.data}
               vehicles={vehiclesFc}
               selectedKind={selection?.kind ?? null}
               selectedId={selection?.id ?? null}
               highContrast={t.highContrast}
-              onSelect={async (sel) => setSelection(sel)}
+              originLat={trip.origin?.lat ?? null}
+              originLon={trip.origin?.lon ?? null}
+              destinationLat={trip.destination?.lat ?? null}
+              destinationLon={trip.destination?.lon ?? null}
+              onSelect={async (sel, lat, lon) => onMapPress(sel, lat, lon)}
               dom={{ style: { flex: 1 }, scrollEnabled: false }}
             />
           </View>
 
-          <View style={{ padding: t.spacing.lg, gap: t.spacing.sm, maxHeight: '45%' }}>
-            {selectedStop ? (
-              <StopDetails stop={selectedStop} total={stops.length} onClose={() => setSelection(null)} />
-            ) : selectedVehicle ? (
-              <VehicleDetails vehicle={selectedVehicle} onClose={() => setSelection(null)} />
-            ) : (
-              <AppText muted>Toca un paradero o un bus en el mapa, o búscalos en las listas.</AppText>
-            )}
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing.sm }}>
-              <Button
-                label={listMode === 'stops' ? 'Ocultar paraderos' : `Paraderos (${stops.length})`}
-                variant="ghost"
-                onPress={() => toggleList('stops')}
-              />
-              <Button
-                label={listMode === 'vehicles' ? 'Ocultar buses' : `Buses en vivo (${vehicles.length})`}
-                variant="ghost"
-                onPress={() => toggleList('vehicles')}
-              />
+          {editing ? null : (
+            <View style={{ padding: t.spacing.lg, gap: t.spacing.sm, maxHeight: '45%' }}>
+              {selectedStop ? (
+                <StopDetails stop={selectedStop} total={stops.length} onClose={() => setSelection(null)} />
+              ) : selectedVehicle ? (
+                <VehicleDetails vehicle={selectedVehicle} onClose={() => setSelection(null)} />
+              ) : (
+                <AppText muted>Toca un paradero o un bus en el mapa, o búscalos en las listas.</AppText>
+              )}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing.sm }}>
+                <Button
+                  label={listMode === 'stops' ? 'Ocultar paraderos' : `Paraderos (${stops.length})`}
+                  variant="ghost"
+                  onPress={() => toggleList('stops')}
+                />
+                <Button
+                  label={listMode === 'vehicles' ? 'Ocultar buses' : `Buses en vivo (${vehicles.length})`}
+                  variant="ghost"
+                  onPress={() => toggleList('vehicles')}
+                />
+              </View>
+              {listMode === 'stops' ? (
+                <FlatList
+                  data={stops}
+                  keyExtractor={(s) => s.properties.stopId}
+                  renderItem={({ item }) => (
+                    <ListRow
+                      lead={String(item.properties.sequence)}
+                      title={item.properties.name}
+                      a11yLabel={`Paradero ${item.properties.sequence}, ${item.properties.name}. ${ACCESSIBILITY[item.properties.wheelchairBoarding].label}`}
+                      selected={selection?.kind === 'stop' && selection.id === item.properties.stopId}
+                      onPress={() => setSelection({ kind: 'stop', id: item.properties.stopId })}
+                    />
+                  )}
+                />
+              ) : listMode === 'vehicles' ? (
+                <FlatList
+                  data={vehicles}
+                  keyExtractor={(v) => v.id}
+                  ListEmptyComponent={<AppText muted>No hay buses de esta ruta reportando en este momento.</AppText>}
+                  renderItem={({ item }) => (
+                    <ListRow
+                      icon={item.wheelchair === 'ACCESSIBLE' ? 'accessible' : 'bus'}
+                      title={`${busName(item)} · ${formatAge(item.ageS)}`}
+                      a11yLabel={`${busName(item)}. ${ACCESSIBILITY[item.wheelchair].label}. Último reporte ${formatAge(item.ageS)}`}
+                      selected={selection?.kind === 'vehicle' && selection.id === item.id}
+                      onPress={() => setSelection({ kind: 'vehicle', id: item.id })}
+                    />
+                  )}
+                />
+              ) : null}
             </View>
-            {listMode === 'stops' ? (
-              <FlatList
-                data={stops}
-                keyExtractor={(s) => s.properties.stopId}
-                renderItem={({ item }) => (
-                  <ListRow
-                    lead={String(item.properties.sequence)}
-                    title={item.properties.name}
-                    a11yLabel={`Paradero ${item.properties.sequence}, ${item.properties.name}. ${ACCESSIBILITY[item.properties.wheelchairBoarding].label}`}
-                    selected={selection?.kind === 'stop' && selection.id === item.properties.stopId}
-                    onPress={() => setSelection({ kind: 'stop', id: item.properties.stopId })}
-                  />
-                )}
-              />
-            ) : listMode === 'vehicles' ? (
-              <FlatList
-                data={vehicles}
-                keyExtractor={(v) => v.id}
-                ListEmptyComponent={<AppText muted>No hay buses de esta ruta reportando en este momento.</AppText>}
-                renderItem={({ item }) => (
-                  <ListRow
-                    icon={item.wheelchair === 'ACCESSIBLE' ? 'accessible' : 'bus'}
-                    title={`${busName(item)} · ${formatAge(item.ageS)}`}
-                    a11yLabel={`${busName(item)}. ${ACCESSIBILITY[item.wheelchair].label}. Último reporte ${formatAge(item.ageS)}`}
-                    selected={selection?.kind === 'vehicle' && selection.id === item.id}
-                    onPress={() => setSelection({ kind: 'vehicle', id: item.id })}
-                  />
-                )}
-              />
-            ) : null}
-          </View>
+          )}
         </>
       )}
     </SafeAreaView>
   );
+}
+
+/** Texto del extremo elegido; para un punto del mapa, el nombre que devuelve el geocodificador. */
+function useEndpointName(endpoint: Endpoint | undefined) {
+  const lookup = usePlaceAtPoint(endpoint && !endpoint.label ? endpoint : undefined);
+  if (!endpoint) return undefined;
+  if (endpoint.label) return endpoint.label;
+  if (lookup.data?.place) return `Cerca de ${lookup.data.place.label}`;
+  return lookup.isLoading ? 'Buscando el nombre…' : `Punto en el mapa (${endpoint.lat}, ${endpoint.lon})`;
 }
 
 function LiveSummary(props: { count: number; accessible: number; updatedAt: number; error: boolean; loading: boolean }) {
